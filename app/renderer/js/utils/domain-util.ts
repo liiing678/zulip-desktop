@@ -81,6 +81,16 @@ export function updateDomain(index: number, server: ServerConfig): void {
   database.push(`/domains[${index}]`, server, true);
 }
 
+export function updateDomainUrl(index: number, newUrl: string): void {
+  reloadDatabase();
+  const server = serverConfigSchema.parse(
+    database.getObject<unknown>(`/domains[${index}]`),
+  );
+  const updated = {...server, url: newUrl};
+  serverConfigSchema.parse(updated);
+  database.push(`/domains[${index}]`, updated, true);
+}
+
 export async function addDomain(server: {
   url: string;
   alias: string;

@@ -222,6 +222,50 @@ img.server-info-icon {
 
 .server-url-info {
   margin-right: 10px;
+  cursor: pointer;
+}
+
+.server-url-edit-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.server-url-edit-input {
+  flex-grow: 1;
+  font-size: 14px;
+  border-radius: 4px;
+  padding: 4px 8px;
+  border: rgb(78 191 172 / 100%) 2px solid;
+  outline-width: 0;
+  background: transparent;
+  max-width: 300px;
+}
+
+.server-url-save-button,
+.server-url-cancel-button {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+}
+
+.server-url-save-button i {
+  font-size: 18px;
+  color: rgb(78 191 172 / 100%);
+}
+
+.server-url-cancel-button i {
+  font-size: 18px;
+  color: rgb(239 83 80 / 100%);
+}
+
+.server-url-save-button:disabled,
+.server-url-cancel-button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .setting-input-key {

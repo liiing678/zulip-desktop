@@ -359,6 +359,15 @@ function createMainWindow(): BrowserWindow {
     app.exit();
   });
 
+  ipcMain.on("clear-session-data", async (_event, origin: string) => {
+    const ses = session.fromPartition("persist:webviewsession");
+    await ses.clearStorageData({origin});
+    const cookies = await ses.cookies.get({url: origin});
+    for (const cookie of cookies) {
+      await ses.cookies.remove(origin, cookie.name);
+    }
+  });
+
   ipcMain.on("toggle-badge-option", () => {
     BadgeSettings.updateBadge(badgeCount, mainWindow);
   });
