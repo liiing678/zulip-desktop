@@ -5,6 +5,7 @@ import {
   app,
   clipboard,
   dialog,
+  type Certificate,
   powerMonitor,
   session,
   webContents,
@@ -296,6 +297,72 @@ function createMainWindow(): BrowserWindow {
     }
   });
 
+
+  // Trust-On-First-Use (TOFU) certificate store: origin -> set of accepted fingerprints
+  const acceptedCertFingerprints = new Map<string, Set<string>>();
+
+  function certFingerprintKey(origin: string, fingerprint: string): boolean {
+    const fingerprints = acceptedCertFingerprints.get(origin);
+    return fingerprints !== undefined && fingerprints.has(fingerprint);
+  }
+
+  function storeCertFingerprint(origin: string, fingerprint: string): void {
+    let fingerprints = acceptedCertFingerprints.get(origin);
+    if (fingerprints === undefined) {
+      fingerprints = new Set();
+      acceptedCertFingerprints.set(origin, fingerprints);
+    }
+
+    fingerprints.add(fingerprint);
+  }
+
+  function clearCertErrorsForOrigin(origin: string): void {
+    acceptedCertFingerprints.delete(origin);
+  }
+
+  function showCertificateErrorDialog(
+    origin: string,
+    error: string,
+    certificate: Certificate,
+  ): boolean {
+    const fingerprint = certificate.fingerprint;
+    const detail = [
+      t.__('Origin: {{{origin}}}', {origin}),
+      t.__('Error: {{{error}}}', {error}),
+      t.__('Fingerprint: {{{fingerprint}}}', {fingerprint}),
+      certificate.subjectName
+        ? t.__('Issued to: {{{name}}}', {name: certificate.subjectName})
+        : '',
+      certificate.issuerName
+        ? t.__('Issued by: {{{name}}}', {name: certificate.issuerName})
+        : '',
+      certificate.validExpiry
+        ? t.__(
+            'Valid until: {{{expiry}}}',
+            {expiry: new Date(certificate.validExpiry * 1000).toLocaleString()},
+          )
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const message = t.__(
+      'The server at {{{origin}}} presented a certificate that could not be verified.\n\n{{{detail}}}\n\nDo you want to trust this certificate?',
+      {origin, detail},
+    );
+
+    const result = dialog.showMessageBoxSync({
+      type: 'warning',
+      buttons: [t.__('Trust this certificate'), t.__('Cancel')],
+      defaultId: 1,
+      cancelId: 1,
+      title: t.__('Certificate Error'),
+      message,
+      noLink: true,
+    });
+    return result === 0;
+  }
+
   app.on(
     "certificate-error",
     (
@@ -308,15 +375,35 @@ function createMainWindow(): BrowserWindow {
       isMainFrame,
       // eslint-disable-next-line max-params
     ) => {
-      if (isMainFrame) {
-        const url = new URL(urlString);
+      const url = new URL(urlString);
+      const origin = url.origin;
+
+      // Only reject without dialog if the error is from the app's own
+      // main window (not a webview).  Webview main frames and
+      // session.fetch() calls should allow trust-on-first-use.
+      const isAppWindow = sourceWebContents === page;
+
+      if (isMainFrame && isAppWindow) {
+        // The app's own UI should not be served over untrusted HTTPS
         dialog.showErrorBox(
           t.__("Certificate error"),
           t.__(
             "The server presented an invalid certificate for {{{origin}}}:\n\n{{{error}}}",
-            {origin: url.origin, error},
+            {origin, error},
           ),
         );
+        callback(false);
+        return;
+      }
+
+      // Webview (main frame or sub-frame) or session.fetch() certificate error
+      if (certFingerprintKey(origin, certificate.fingerprint)) {
+        callback(true);
+      } else if (showCertificateErrorDialog(origin, error, certificate)) {
+        storeCertFingerprint(origin, certificate.fingerprint);
+        callback(true);
+      } else {
+        callback(false);
       }
     },
   );
@@ -447,6 +534,10 @@ function createMainWindow(): BrowserWindow {
 
   ipcMain.on("save-last-tab", (_event, index: number) => {
     ConfigUtil.setConfigItem("lastActiveTab", index);
+  });
+
+  ipcMain.on("clear-certificate-errors", (_event, origin: string) => {
+    clearCertErrorsForOrigin(origin);
   });
 
   ipcMain.on("focus-this-webview", (event) => {

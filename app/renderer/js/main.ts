@@ -791,6 +791,17 @@ export class ServerManagerView {
       ConfigUtil.setConfigItem("lastActiveTab", lastActiveTab);
     }
 
+    // Clear any cached certificate rejections for the active server
+    // so that updated certificates can be accepted on retry.
+    if (tab instanceof ServerTab) {
+      try {
+        const serverUrl = new URL((await tab.webview).properties.url);
+        ipcRenderer.send("clear-certificate-errors", serverUrl.origin);
+      } catch {
+        // Ignore errors parsing the URL
+      }
+    }
+
     // Destroy the current view and re-initiate it
     this.destroyView();
     await this.initTabs();
