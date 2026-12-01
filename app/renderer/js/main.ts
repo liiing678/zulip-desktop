@@ -503,6 +503,55 @@ export class ServerManagerView {
     return tab instanceof ServerTab ? (await tab.webview).properties.url : "";
   }
 
+  async navigateToDeepLink(deepLinkUrl: string): Promise<void> {
+    let url: URL;
+    try {
+      url = new URL(deepLinkUrl);
+    } catch {
+      logger.error("Invalid deep link URL:", deepLinkUrl);
+      return;
+    }
+
+    const targetOrigin = url.origin;
+    const domains = DomainUtil.getDomains();
+
+    // Find matching organization by origin
+    let targetIndex = -1;
+    for (const [i, domain] of domains.entries()) {
+      const domainUrl = new URL(domain.url);
+      if (domainUrl.origin === targetOrigin) {
+        targetIndex = i;
+        break;
+      }
+    }
+
+    if (targetIndex === -1) {
+      // Organization not found; add it first
+      try {
+        const serverConfig = await DomainUtil.checkDomain(targetOrigin);
+        await DomainUtil.addDomain(serverConfig);
+        await this.reloadView();
+        // After reload, the new org should be the last tab
+        targetIndex = this.tabs.filter(
+          (tab): tab is ServerTab => tab instanceof ServerTab,
+        ).length - 1;
+      } catch (error: unknown) {
+        logger.error("Could not add organization from deep link:", error);
+        return;
+      }
+    }
+
+    // Switch to the target tab
+    await this.activateTab(targetIndex);
+
+    // Navigate the webview to the specific page
+    const tab = this.tabs[targetIndex];
+    if (tab instanceof ServerTab) {
+      const webview = await tab.webview;
+      await webview.getWebContents().loadURL(deepLinkUrl);
+    }
+  }
+
   displayInitialCharLogo($img: HTMLImageElement, index: number): void {
     // The index parameter is needed because webview[data-tab-id] can
     // increment beyond the size of the sidebar org array and throw an
@@ -1213,6 +1262,10 @@ export class ServerManagerView {
 
     ipcRenderer.on("new-server", () => {
       void this.openSettings("AddServer");
+    });
+
+    ipcRenderer.on("navigate-to-deep-link", (_event, deepLinkUrl: string) => {
+      void this.navigateToDeepLink(deepLinkUrl);
     });
 
     ipcRenderer.on("set-active", () => {

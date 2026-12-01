@@ -53,6 +53,7 @@ export type RendererMessage = {
     options: {webContentsId: number | null; origin: string; permission: string},
     rendererCallbackId: number,
   ) => void;
+  "navigate-to-deep-link": (deepLinkUrl: string) => void;
   "play-ding-sound": () => void;
   "reload-current-viewer": () => void;
   "reload-proxy": (showAlert: boolean) => void;

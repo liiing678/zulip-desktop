@@ -50,6 +50,52 @@ let badgeCount: number;
 
 let isQuitting = false;
 
+const DEEP_LINK_PROTOCOL = "zulip";
+
+function parseDeepLink(rawUrl: string): string | undefined {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== `${DEEP_LINK_PROTOCOL}:`) {
+      return undefined;
+    }
+
+    // Reconstruct as https:// URL for navigation:
+    // zulip://chat.zulip.org/#narrow/stream/7-test -> https://chat.zulip.org/#narrow/stream/7-test
+    const httpsUrl = new URL(`https://${url.host}`);
+    httpsUrl.pathname = url.pathname;
+    httpsUrl.hash = url.hash;
+    httpsUrl.search = url.search;
+    return httpsUrl.href;
+  } catch {
+    return undefined;
+  }
+}
+
+let pendingDeepLink: string | undefined;
+
+function handleDeepLink(rawUrl: string, page: WebContents): void {
+  const httpsUrl = parseDeepLink(rawUrl);
+  if (httpsUrl === undefined) {
+    return;
+  }
+
+  if (page.isDestroyed()) {
+    pendingDeepLink = httpsUrl;
+    return;
+  }
+
+  send(page, "navigate-to-deep-link", httpsUrl);
+}
+
+function processDeepLinkArgs(argv: string[], page: WebContents): void {
+  for (const arg of argv) {
+    if (arg.startsWith(`${DEEP_LINK_PROTOCOL}://`)) {
+      handleDeepLink(arg, page);
+      return;
+    }
+  }
+}
+
 // Load this file in main window
 const mainUrl = new URL("app/renderer/main.html", bundleUrl).href;
 
@@ -144,6 +190,10 @@ function createMainWindow(): BrowserWindow {
 
   await app.whenReady();
 
+  if (!app.isDefaultProtocolClient(DEEP_LINK_PROTOCOL)) {
+    app.setAsDefaultProtocolClient(DEEP_LINK_PROTOCOL);
+  }
+
   if (process.env.GDK_BACKEND !== GDK_BACKEND) {
     console.warn(
       "Reverting GDK_BACKEND to work around https://github.com/electron/electron/issues/28436",
@@ -160,12 +210,13 @@ function createMainWindow(): BrowserWindow {
 
   remoteMain.initialize();
 
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
     }
 
     mainWindow.show();
+    processDeepLinkArgs(argv, page);
   });
 
   ipcMain.on(
@@ -179,6 +230,11 @@ function createMainWindow(): BrowserWindow {
   // This event is only available on macOS. Triggers when you click on the dock icon.
   app.on("activate", () => {
     mainWindow.show();
+  });
+
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    handleDeepLink(url, page);
   });
 
   app.on("web-contents-created", (_event, contents: WebContents) => {
@@ -268,6 +324,13 @@ function createMainWindow(): BrowserWindow {
       mainWindow.hide();
     } else {
       mainWindow.show();
+    }
+
+    if (pendingDeepLink !== undefined) {
+      handleDeepLink(pendingDeepLink, page);
+      pendingDeepLink = undefined;
+    } else {
+      processDeepLinkArgs(process.argv, page);
     }
   });
 
