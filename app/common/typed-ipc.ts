@@ -61,6 +61,7 @@ export type RendererMessage = {
   "render-tray-icon": (unreadCount: number) => void;
   "set-active": () => void;
   "set-idle": () => void;
+  "update-tab-badges": (badges: Record<number, number>) => void;
   "show-keyboard-shortcuts": () => void;
   "show-notification-settings": () => void;
   "switch-server-tab": (index: number) => void;

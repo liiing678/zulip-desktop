@@ -48,6 +48,10 @@ let mainWindowState: windowStateKeeper.State;
 
 let badgeCount: number;
 
+// Per-webContentsId unread counts from the Zulip webapp bridge events.
+// Keyed by webContents.id so each org's webview contributes independently.
+const unreadCountByWebContents = new Map<number, number>();
+
 let isQuitting = false;
 
 // Load this file in main window
@@ -185,6 +189,11 @@ function createMainWindow(): BrowserWindow {
     contents.setWindowOpenHandler((details) => {
       handleExternalLink(contents, details, page);
       return {action: "deny"};
+    });
+
+    contents.on("destroyed", () => {
+      unreadCountByWebContents.delete(contents.id);
+      aggregateAndUpdateBadge();
     });
   });
 
@@ -369,10 +378,25 @@ function createMainWindow(): BrowserWindow {
     send(page, "toggle-autohide-menubar", showMenubar, true);
   });
 
+  function aggregateAndUpdateBadge(): void {
+    const total = [...unreadCountByWebContents.values()].reduce((a, b) => a + b, 0);
+    badgeCount = total;
+    BadgeSettings.updateBadge(badgeCount, mainWindow);
+    updateTrayUnreadCount(total, mainWindow);
+
+    // Push per-webContentsId counts to the renderer so tab badges stay in sync.
+    send(page, "update-tab-badges", Object.fromEntries(unreadCountByWebContents));
+  }
+
   ipcMain.on("update-badge", (_event, messageCount: number) => {
     badgeCount = messageCount;
     BadgeSettings.updateBadge(badgeCount, mainWindow);
     updateTrayUnreadCount(messageCount, mainWindow);
+  });
+
+  ipcMain.on("unread-count", (event, unreadCount: number) => {
+    unreadCountByWebContents.set(event.sender.id, unreadCount);
+    aggregateAndUpdateBadge();
   });
 
   ipcMain.on("update-taskbar-icon", (_event, data: string, text: string) => {

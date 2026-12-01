@@ -1242,7 +1242,21 @@ export class ServerManagerView {
     ipcRenderer.on("play-ding-sound", () => {
       void dingSound.play();
     });
+
+    ipcRenderer.on("update-tab-badges", (_event, badges: Record<number, number>) => {
+      for (const tab of this.tabs) {
+        if (tab instanceof ServerTab) {
+          (async () => {
+            const webContentsId = (await tab.webview).webContentsId;
+            if (webContentsId in badges) {
+              tab.updateBadge(badges[webContentsId]);
+            }
+          })();
+        }
+      }
+    });
   }
+
 }
 
 window.addEventListener("load", () => {
