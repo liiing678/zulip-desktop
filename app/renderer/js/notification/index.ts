@@ -1,5 +1,7 @@
 import {ipcRenderer} from "../typed-ipc-renderer.ts";
 
+let origin: string;
+
 export type NotificationData = {
   close: () => void;
   title: string;
@@ -16,7 +18,23 @@ export function newNotification(
   options: NotificationOptions,
   dispatch: (type: string, eventInit: EventInit) => boolean,
 ): NotificationData {
-  const notification = new Notification(title, {...options, silent: true});
+  if (origin === undefined) {
+    origin = location.origin;
+  }
+
+  const scopedOptions: NotificationOptions = {
+    ...options,
+    silent: true,
+  };
+  if (options.tag !== undefined && options.tag !== "") {
+    scopedOptions.tag = `${origin}:${options.tag}`;
+  } else if (options.tag === undefined) {
+    scopedOptions.tag = origin;
+  }
+
+  const originalTag = options.tag;
+  const notification = new Notification(title, scopedOptions);
+
   for (const type of ["click", "close", "error", "show"]) {
     notification.addEventListener(type, (event) => {
       if (type === "click") {
@@ -37,7 +55,7 @@ export function newNotification(
     dir: notification.dir,
     lang: notification.lang,
     body: notification.body,
-    tag: notification.tag,
+    tag: originalTag ?? notification.tag,
     icon: notification.icon,
     data: notification.data,
   };
